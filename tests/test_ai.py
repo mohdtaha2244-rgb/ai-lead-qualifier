@@ -13,6 +13,8 @@ class FakeModels:
     def generate_content(self, model, contents, config):
         self.tried.append(model)
         result = self.outcomes[model]
+        if callable(result):
+            result = result(config)
         if isinstance(result, Exception):
             raise result
         return result
@@ -27,7 +29,7 @@ def make(monkeypatch, outcomes, models):
     fake = FakeModels(outcomes)
     monkeypatch.setattr(ai.genai, "Client", lambda **kw: type("C", (), {"models": fake})())
     monkeypatch.setattr(ai, "pick_models", lambda key: models)
-    ai.SWITCHED_OFF.clear(); ai.RESTING.clear()
+    ai.SWITCHED_OFF.clear(); ai.RESTING.clear(); ai.NO_SPEED_SETTING.clear()
     return ai.make_ai("key"), fake
 
 
@@ -44,9 +46,9 @@ def test_switched_off_model_is_skipped_forever(monkeypatch):
 
 
 def test_model_out_of_quota_rests_and_the_next_answers(monkeypatch):
-    ask, fake = make(monkeypatch, {"busy": RuntimeError("429 RESOURCE_EXHAUSTED retryDelay': '40s'"), "lite": GOOD}, ["busy", "lite"])
-    assert ask(CONFIG, HISTORY, {}, [])[1] == "lite"
-    assert "busy" in ai.RESTING
+    ask, fake = make(monkeypatch, {"a-lite": RuntimeError("429 RESOURCE_EXHAUSTED retryDelay': '40s'"), "b-lite": GOOD}, ["a-lite", "b-lite"])
+    assert ask(CONFIG, HISTORY, {}, [])[1] == "b-lite"
+    assert "a-lite" in ai.RESTING
 
 
 def test_when_every_model_fails_the_error_says_why(monkeypatch):
@@ -58,12 +60,20 @@ def test_when_every_model_fails_the_error_says_why(monkeypatch):
         assert "a: 404" in str(error) and "b: 500" in str(error)
 
 
-def test_backup_lite_model_is_always_tried(monkeypatch):
+def test_fast_lite_model_is_first_and_a_bigger_backup_is_always_tried(monkeypatch):
+    def refuses_thinking_off(config):                            # like the real lite models: 400 for the speed setting
+        return RuntimeError("400 INVALID_ARGUMENT thinking") if config.thinking_config else GOOD
+
+    models = ["f1", "f2", "f3", "l1-lite", "l2-lite", "l3-lite", "l4-lite"]
+    ask, fake = make(monkeypatch, dict.fromkeys(models, refuses_thinking_off), models)
+    assert ask(CONFIG, HISTORY, {}, [])[1] == "l1-lite"
+    assert ask(CONFIG, HISTORY, {}, [])[1] == "l1-lite"
+    assert fake.tried == ["l1-lite"] * 3                         # only the first message pays for the refused try
+
     busy = RuntimeError("429 RESOURCE_EXHAUSTED")
-    outcomes = {"f1": busy, "f2": busy, "f3": busy, "f4": busy, "f5": busy, "f6-lite": GOOD}
-    ask, fake = make(monkeypatch, outcomes, ["f1", "f2", "f3", "f4", "f5", "f6-lite"])
-    assert ask(CONFIG, HISTORY, {}, [])[1] == "f6-lite"
-    assert fake.tried == ["f1", "f2", "f6-lite"]
+    ask, fake = make(monkeypatch, {**dict.fromkeys(models, busy), "f2": GOOD}, models)
+    assert ask(CONFIG, HISTORY, {}, [])[1] == "f2"
+    assert fake.tried == ["l1-lite", "l2-lite", "l3-lite", "f1", "f2"]
 
 
 def test_slow_model_is_not_retried_the_next_one_answers(monkeypatch):

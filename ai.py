@@ -70,7 +70,7 @@ def answer_model(config):
 
 @lru_cache(maxsize=4)
 def pick_models(key):
-    """Ask Google which models this key can use. Best first: newest stable 'flash', then 'flash-lite' as backup."""
+    """Ask Google which models this key can use. Newest first: the stable 'flash' models, then the 'flash-lite' ones."""
     client = genai.Client(api_key=key)
     flash, lite = [], []
     for m in client.models.list():
@@ -86,6 +86,7 @@ def pick_models(key):
 
 
 RESTING = {}          # model -> time it can be used again (its free quota ran out)
+NO_SPEED_SETTING = set()  # models that refuse 'thinking off': ask them the plain way at once, not after a failed try
 SWITCHED_OFF = set()  # models Google no longer offers to this key (404): skipped forever
 DEADLINE_SECONDS = 25 # no answer by then -> a person takes over (a customer should never wait longer)
 
@@ -120,9 +121,9 @@ def make_ai(key, model=None):
         contents = build_contents(history, details, missing, labels)
         if model:
             models = [model]
-        else:                                    # best 2 main models, then 3 'lite' backups: a backup is always tried
+        else:                                    # fast 'lite' models first (about 1 to 3 s in the saved live test), then 2 bigger backups
             ready = [m for m in pick_models(key) if m not in SWITCHED_OFF and RESTING.get(m, 0) < time.time()]
-            models = [m for m in ready if "lite" not in m][:2] + [m for m in ready if "lite" in m][:3]
+            models = [m for m in ready if "lite" in m][:3] + [m for m in ready if "lite" not in m][:2]
             if not models:                       # all resting: still try the one that is ready soonest
                 waiting = [m for m in pick_models(key) if m not in SWITCHED_OFF]
                 models = sorted(waiting, key=lambda m: RESTING.get(m, 0))[:1]
@@ -131,14 +132,15 @@ def make_ai(key, model=None):
         deadline = time.time() + DEADLINE_SECONDS
         errors = []
         for name in models:
-            for attempt in range(2):
+            for setting in ((plain,) if name in NO_SPEED_SETTING else (fast, plain)):
                 if time.time() > deadline:
                     raise RuntimeError("no answer within %d s, so a person takes over. Tried: %s"
                                        % (DEADLINE_SECONDS, " | ".join(errors)))
                 try:
-                    response = client.models.generate_content(model=name, contents=contents,
-                                                              config=fast if attempt == 0 else plain)
+                    response = client.models.generate_content(model=name, contents=contents, config=setting)
                     answer = response.parsed if isinstance(response.parsed, shape) else shape.model_validate_json(response.text)
+                    if setting is plain:
+                        NO_SPEED_SETTING.add(name)      # it only works the plain way: remember that
                     return answer.model_dump(), name
                 except Exception as error:
                     text = str(error)
@@ -150,7 +152,7 @@ def make_ai(key, model=None):
                         wait = re.findall(r"retryDelay'?:\s*'?(\d+)", text)
                         RESTING[name] = time.time() + (int(wait[0]) if wait else 60)
                         break                   # quota used up on this model: rest it, try the next one
-                    if attempt == 0 and ("400" in text or "INVALID_ARGUMENT" in text or "thinking" in text.lower()):
+                    if setting is fast and ("400" in text or "INVALID_ARGUMENT" in text or "thinking" in text.lower()):
                         continue                # model does not accept the speed setting: retry without it
                     if any(s in text for s in ("503", "UNAVAILABLE", "504", "DEADLINE", "imed out")):
                         RESTING[name] = time.time() + 30

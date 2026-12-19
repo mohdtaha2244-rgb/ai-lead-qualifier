@@ -70,7 +70,7 @@ The chats: a cash buyer who says everything at once, a Gulf Arabic renter, 6 sho
 1. **A perfect buyer scored 91, not 100.** Two "when are you moving" rules (within 3 months, within 6 months) were both counted as possible points, but only one can ever be true. Fix: rules about the same detail count once.
 2. **A job seeker was handed to an agent.** "Are you hiring real estate agents?" contains the word "agent", which was on the "wants a person" list. Fix: full phrases such as "talk to an agent", plus a test for this exact message.
 3. **Google switched off an old AI model** (404 "no longer available to new users"). The system kept trying it first. Found by the first live run. Fix: a switched-off model is skipped forever, and every model's error is saved in the audit log.
-4. **The backup models were never reached.** When the newest models were out of quota, the list of models to try was full of other main models, so the "lite" backups were not tried. Fix: always 2 main models plus 3 backups.
+4. **The backup models were never reached.** When the newest models were out of quota, the list of models to try was full of other main models, so the "lite" backups were not tried. Fix: always 2 main models plus 3 backups. (Later change for speed: the fast "lite" models now go first, and 2 main models are the backup.)
 5. **A slow model used the whole time limit.** After a timeout, the same model was tried again. Fix: a slow model rests and the next one answers. If no answer comes within 25 seconds, a person takes over.
 6. **A job seeker went to an agent** because the AI flagged "needs a person". Fix: when the rules say "not a lead", it never takes an agent's time, whatever the AI says.
 
