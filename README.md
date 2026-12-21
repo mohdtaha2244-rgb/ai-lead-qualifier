@@ -23,7 +23,7 @@ A Dubai brokerage gets leads from portals, Instagram and WhatsApp at all hours. 
 | 2. Quick checks | `STOP` opts out. "Talk to an agent" hands over. "1", "2" or "3" books a viewing time. | Code (no AI needed) |
 | 3. Reply | AI pulls the details out of the message and writes a short reply in English or Arabic, only from the client's facts and listings. | AI (Gemini) |
 | 4. Score | 0 to 100, with a written reason for every point. HOT, WARM, COLD or NOT A LEAD. | Fixed rules |
-| 5. Act | HOT: agent picked by area (VIP budget goes to the senior agent), WhatsApp alert, 3 free viewing times. WARM: the agent calls within a day. COLD: nurture. | Code |
+| 5. Act | HOT: agent picked by area (VIP budget goes to the senior agent), WhatsApp alert, 3 free viewing times. Score 80 or more: a Telegram alert on the agent's phone with the name, the score and the top reason. WARM: the agent calls within a day. COLD: nurture. | Code |
 | 6. Follow up | 6 messages over 14 days if the lead goes quiet, then stop. Reminder the day before a viewing. | Code |
 | 7. Record | Every action goes in an audit log. Pipeline, alerts and a weekly manager summary. CSV export for HubSpot or Zoho. | Code |
 
@@ -43,19 +43,20 @@ A Dubai brokerage gets leads from portals, Instagram and WhatsApp at all hours. 
 | `ai.py` | The only file that talks to the AI (easy to switch providers) |
 | `scoring.py` | Score and tier from the client's rules |
 | `routing.py` | Which agent gets the lead |
+| `telegram_alert.py` | The Telegram message for the best leads (token never shown in errors) |
 | `followup.py` | Follow-ups, viewing reminders, free viewing times |
 | `checks.py` | Language, UAE phone numbers, STOP, "talk to a person", slot choice |
 | `db.py` | SQLite database: leads, messages, audit log |
 | `clients/*.json` | One rules file per client business |
 | `app.py` | The demo screens: chat, pipeline, manager report, ROI calculator, AI quality test, rules |
-| `tests/` | 71 unit tests (no AI, no internet) |
+| `tests/` | 81 unit tests (no AI, no internet) |
 | `evals/` | AI quality test: 15 real chats run against the live AI |
 
 ## Tests
 
-`python -m pytest` runs 71 unit tests in about a second. No AI and no internet needed: the engine tests use a fake AI, so they check the system's own decisions every time, for free.
+`python -m pytest` runs 81 unit tests in about a second. No AI and no internet needed: the engine tests use a fake AI, so they check the system's own decisions every time, for free.
 
-They cover money parsing ("2.5M", "٢ مليون"), scoring for buyers, renters and car buyers, routing by area and VIP budget, UAE phone numbers, STOP, handover, the 6-follow-up limit, viewing reminders, an AI failure, duplicate leads, two leads trying to book the same time, and the AI fallback rules (a switched-off model, a model out of quota, a slow model).
+They cover money parsing ("2.5M", "٢ مليون"), scoring for buyers, renters and car buyers, routing by area and VIP budget, UAE phone numbers, STOP, handover, the 6-follow-up limit, viewing reminders, an AI failure, duplicate leads, two leads trying to book the same time, the AI fallback rules (a switched-off model, a model out of quota, a slow model), and the Telegram alert (only once, only for 80+, and a Telegram failure never stops the customer's reply).
 
 ### AI quality test (live)
 
@@ -90,3 +91,5 @@ python -m streamlit run app.py
 ```
 
 Add `GEMINI_API_KEY` to `.streamlit/secrets.toml` (never commit it). Without a key the app runs in safe mode: every message goes to a person.
+
+Optional: add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` there too, and every lead scoring 80 or more also sends a Telegram alert. Without them the alert is simply off.

@@ -12,6 +12,7 @@ comes to handle_message(). Cheap and certain checks run first; the AI runs last:
 7. Score the lead with fixed rules  -> HOT / WARM / COLD.
 8. When the tier is decided: HOT = pick the agent, alert them, offer 3 viewing times.
                               WARM = the agent calls within a day.  COLD = nurture with follow-ups.
+9. A HOT lead at or above the client's chosen score also goes to Telegram (after the reply, once).
 
 If the AI fails (down, slow, quota), the lead still gets a polite reply and a person takes over:
 the system fails safely, never silently.
@@ -24,6 +25,7 @@ from checks import is_opt_out, language_of, slot_choice, wants_human
 from followup import free_slots, next_follow_up, reminder_due, slot_text
 from routing import pick_agent
 from scoring import score_lead, to_number
+from telegram_alert import alert_text
 
 FINAL_TIERS = ("HOT", "WARM", "COLD", "NOT A LEAD")
 STAGE_FOR_TIER = {"QUALIFYING": "Qualifying", "HOT": "Hot: viewing offered", "WARM": "Warm: agent to call",
@@ -93,6 +95,19 @@ def alert_agent(db, config, lead, now, agent, tier, details, score):
     db.log(lead["id"], now, "agent_alert", "WhatsApp to %s: %s" % (agent, text))
 
 
+def telegram_alert(db, config, lead, now, agent, details, score, reasons, notify):
+    """Ned's rule: only leads at or above the chosen score, with the name, the score and the top reason.
+    A Telegram problem is written in the audit log and never stops the lead's reply."""
+    if not notify or score < config.get("telegram", {}).get("min_score", config["scoring"]["hot"]):
+        return
+    text = alert_text(lead, details, score, reasons, agent)
+    try:
+        notify(text)
+        db.log(lead["id"], now, "telegram_alert", "Sent to Telegram: " + text.replace("\n", " · "))
+    except Exception as error:
+        db.log(lead["id"], now, "telegram_failed", str(error)[:300])
+
+
 def hand_over(db, config, lead, now, lang, started, reason, reply=None, first=False):
     """A person takes over: the agent gets the full details, the AI stops replying in this chat."""
     details = lead["fields"]
@@ -122,8 +137,9 @@ def start_lead(db, config, phone, source, now, prefill=None):
 
 
 # ---------- the main function ----------
-def handle_message(db, config, lead_id, text, ai, now=None):
-    """Returns the reply that is sent to the lead, or None when an agent is handling the chat."""
+def handle_message(db, config, lead_id, text, ai, now=None, notify=None):
+    """Returns the reply that is sent to the lead, or None when an agent is handling the chat.
+    notify(text) sends a Telegram alert for the best leads; None = no Telegram (tests, samples, evals)."""
     started = time.perf_counter()
     now = now or db.now()
     lead = db.get_lead(lead_id)
@@ -202,6 +218,7 @@ def handle_message(db, config, lead_id, text, ai, now=None):
         return hand_over(db, config, lead, now, lang, started, "The AI saw this needs a person", first=first_contact)
 
     # 8. act on the tier (only when it changes, so the lead never gets the same offer twice)
+    hot_agent = None
     if lead["stage"] != "Viewing booked" and tier != lead["tier"]:
         stage = STAGE_FOR_TIER[tier]
         agent = lead["agent"]
@@ -216,6 +233,7 @@ def handle_message(db, config, lead_id, text, ai, now=None):
                 agent=agent, booking_word=config["booking_word"],
                 slots="\n".join("%d) %s" % (i + 1, slot_text(s)) for i, s in enumerate(slots)))
             alert_agent(db, config, lead, now, agent, "HOT", details, score)
+            hot_agent = agent
         elif tier == "WARM":
             reply += "\n\n" + msgs["WARM"][lang].format(agent=agent)
             alert_agent(db, config, lead, now, agent, "WARM", details, score)
@@ -227,7 +245,10 @@ def handle_message(db, config, lead_id, text, ai, now=None):
 
     if first_contact:
         reply = msgs["welcome"][lang] + "\n\n" + reply       # says it is an AI and how to stop messages
-    return send(db, lead, now, reply.strip(), started, "Replied in %.1f s by AI (%s)" % (time.perf_counter() - started, model))
+    result = send(db, lead, now, reply.strip(), started, "Replied in %.1f s by AI (%s)" % (time.perf_counter() - started, model))
+    if hot_agent:                     # 9. after the reply, so Telegram never slows the answer to the lead
+        telegram_alert(db, config, lead, now, hot_agent, details, score, reasons, notify)
+    return result
 
 
 # ---------- follow-ups and reminders (run every few minutes in production; here by the demo clock) ----------

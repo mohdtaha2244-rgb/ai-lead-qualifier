@@ -16,6 +16,7 @@ from engine import handle_message, missing_fields, run_follow_ups, start_lead, s
 from followup import slot_text
 from scoring import score_lead
 from seed import load_samples
+from telegram_alert import make_telegram
 
 st.set_page_config(page_title="AI Lead Qualifier (demo)", page_icon="🎯", layout="wide")
 
@@ -81,6 +82,8 @@ run_follow_ups(db, config, db.now())                      # in production a sche
 
 key = get_secret("GEMINI_API_KEY")
 ai = get_ai(key, get_secret("GEMINI_MODEL")) if key else no_ai
+tg_token, tg_chat = get_secret("TELEGRAM_BOT_TOKEN"), get_secret("TELEGRAM_CHAT_ID")
+notify = make_telegram(tg_token, tg_chat) if tg_token and tg_chat else None    # Telegram alert for the best leads
 
 with st.sidebar:
     st.divider()
@@ -106,8 +109,10 @@ with st.sidebar:
             "3. **AI (Gemini)** pulls out the details and writes a short reply, only from the client's facts and listings.\n"
             "4. **Fixed rules score the lead** (0-100, with reasons) -> HOT / WARM / COLD.\n"
             "5. **HOT** -> right agent by area, WhatsApp alert, 3 viewing times. **WARM** -> agent calls. **COLD** -> follow-ups.\n"
+            "   **Score %d+** -> also a Telegram alert with the name, the score and the top reason (%s).\n"
             "6. **Follow-ups:** 6 over 14 days, then stop. Reminder the day before a viewing.\n"
-            "7. **Audit log** of every action. If the AI fails, a person takes over.")
+            "7. **Audit log** of every action. If the AI fails, a person takes over."
+            % (config.get("telegram", {}).get("min_score", config["scoring"]["hot"]), "on" if notify else "off in this copy"))
 
 st.title("🎯 AI Lead Qualification System")
 st.caption("Demo built by Mohammed Taha · fictional businesses and sample leads · real AI (Google Gemini) · "
@@ -132,7 +137,7 @@ if view == VIEWS[0]:
             choice = start_lead(db, config, phone, "WhatsApp", db.now())
             st.session_state.new_phone = random_phone()
         with st.spinner("The AI is replying..."):
-            handle_message(db, config, choice, message, ai)
+            handle_message(db, config, choice, message, ai, notify=notify)
         st.session_state.next_lead = choice
         st.rerun()
 
@@ -164,7 +169,7 @@ if view == VIEWS[0]:
                         prefill.update(intent="buy", car=listing["title"])
                     lead_id = start_lead(db, config, phone, "Portal form", db.now(), prefill)
                     with st.spinner("Sending the first WhatsApp..."):
-                        handle_message(db, config, lead_id, "%s (listing %s)" % (form_text, listing["id"]), ai)
+                        handle_message(db, config, lead_id, "%s (listing %s)" % (form_text, listing["id"]), ai, notify=notify)
                     st.session_state.next_lead = lead_id
                     st.rerun()
 
@@ -322,7 +327,7 @@ elif view == VIEWS[3]:
 # ======================================================================================
 elif view == VIEWS[4]:
     st.subheader("AI quality test: real customer chats, checked by code")
-    st.write("The 71 unit tests check our own code with a fake AI. This test sends 15 real customer chats to the "
+    st.write("The 81 unit tests check our own code with a fake AI. This test sends 15 real customer chats to the "
              "**real AI** through the real system: English, Gulf Arabic, short answers, price questions, a hacker trick, "
              "an angry customer, a job seeker, a VIP buyer, and the car dealer. Plain code checks every result.")
     report = st.session_state.get("eval_report")

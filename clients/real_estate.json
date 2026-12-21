@@ -54,6 +54,7 @@
     ]
   },
 
+  "telegram": {"min_score": 80, "why": "Only the best leads go to the agent's phone (HOT starts at 70)"},
   "routing": {
     "by_field": "area",
     "vip": {"field": "budget_aed", "min": 10000000, "agent": "Fatima (senior agent)"},
