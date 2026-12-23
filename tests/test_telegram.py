@@ -1,13 +1,15 @@
 """Tests of the Telegram alert (Ned's rule, 21 Dec 2026): only leads at or above a score the client chooses
 get a Telegram message, with the name, the score and the top reason. Fake senders only: no real Telegram call."""
 import json
+import sqlite3
 import urllib.error
+from datetime import timedelta
 
 import pytest
 
 import telegram_alert
 from db import Database
-from engine import handle_message, start_lead
+from engine import handle_message, mark_called, run_telegram_repeats, start_lead
 from telegram_alert import alert_text, make_telegram, top_reason
 from test_engine import CONFIG, FakeAI, events
 
@@ -143,3 +145,95 @@ def test_make_telegram_errors_never_show_the_token(monkeypatch):
     with pytest.raises(RuntimeError) as caught:
         make_telegram("123:SECRET", "42")("Hello")
     assert "401" in str(caught.value) and "SECRET" not in str(caught.value)
+
+
+# ---------- Ned's next step (23 Dec 2026): not marked as called in 10 minutes -> the alert comes again ----------
+def sent_at(db, lead_id):
+    return db.get_lead(lead_id)["telegram_alert_at"]
+
+
+def test_alert_repeats_after_10_minutes_when_nobody_called(db):
+    telegram = FakeTelegram()
+    lead_id, _ = hot_lead(db, telegram)
+    start = sent_at(db, lead_id)
+    assert start is not None
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(minutes=9), telegram) == 0
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(minutes=10), telegram) == 1
+    assert len(telegram.texts) == 2
+    assert telegram.texts[1].startswith("⏰ Not called yet (10 min)")
+    assert "Omar" in telegram.texts[1] and "Sara" in telegram.texts[1] and "+971501234567" in telegram.texts[1]
+    assert "telegram_repeat" in events(db, lead_id)
+
+
+def test_marked_as_called_stops_the_repeats(db):
+    telegram = FakeTelegram()
+    lead_id, _ = hot_lead(db, telegram)
+    start = sent_at(db, lead_id)
+    mark_called(db, lead_id, start + timedelta(minutes=4))
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(minutes=30), telegram) == 0
+    assert len(telegram.texts) == 1
+    assert "lead_called" in events(db, lead_id)
+
+
+def test_repeats_stop_after_the_maximum(db):
+    telegram = FakeTelegram()
+    lead_id, _ = hot_lead(db, telegram)
+    start = sent_at(db, lead_id)
+    for minutes in (10, 20, 30, 40, 50):
+        run_telegram_repeats(db, CONFIG, start + timedelta(minutes=minutes), telegram)
+    assert len(telegram.texts) == 1 + CONFIG["telegram"]["max_repeats"]
+
+
+def test_a_late_check_sends_one_catch_up_alert_not_a_burst(db):
+    telegram = FakeTelegram()
+    lead_id, _ = hot_lead(db, telegram)
+    start = sent_at(db, lead_id)
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(hours=2), telegram) == 1
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(hours=3), telegram) == 0
+    assert len(telegram.texts) == 2
+
+
+def test_two_checks_at_the_same_moment_send_only_one_repeat(db):
+    telegram = FakeTelegram()
+    lead_id, _ = hot_lead(db, telegram)
+    later = sent_at(db, lead_id) + timedelta(minutes=10)
+    run_telegram_repeats(db, CONFIG, later, telegram)       # the page check
+    run_telegram_repeats(db, CONFIG, later, telegram)       # the background check, same minute
+    assert len(telegram.texts) == 2
+
+
+def test_a_failed_repeat_is_logged_and_not_retried_in_a_loop(db):
+    lead_id, _ = hot_lead(db, FakeTelegram())
+    start = sent_at(db, lead_id)
+    broken = FakeTelegram(error=RuntimeError("Telegram failed: HTTP 502"))
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(minutes=10), broken) == 0
+    assert run_telegram_repeats(db, CONFIG, start + timedelta(minutes=11), broken) == 0
+    assert len(broken.texts) == 1
+    assert "telegram_failed" in events(db, lead_id)
+
+
+def test_no_repeat_without_a_first_alert_or_without_telegram(db):
+    lead_id, _ = hot_lead(db, None)                         # no Telegram set up: no first alert
+    assert sent_at(db, lead_id) is None
+    telegram = FakeTelegram()
+    assert run_telegram_repeats(db, CONFIG, db.now() + timedelta(hours=1), telegram) == 0
+    assert run_telegram_repeats(db, CONFIG, db.now() + timedelta(hours=1), None) == 0
+    assert telegram.texts == []
+
+
+def test_an_old_database_gets_the_new_columns(tmp_path):
+    path = str(tmp_path / "old.db")
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE leads (id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT, phone TEXT, source TEXT, "
+                "created_at TEXT, fields TEXT DEFAULT '{}', score INTEGER DEFAULT 0, tier TEXT DEFAULT 'NEW', "
+                "stage TEXT DEFAULT 'New', agent TEXT, language TEXT DEFAULT 'en', first_reply_seconds REAL, "
+                "last_inbound_at TEXT, followups_sent INTEGER DEFAULT 0, offered_slots TEXT DEFAULT '[]', "
+                "viewing_at TEXT, booked_at TEXT, reminder_sent INTEGER DEFAULT 0, UNIQUE (client, phone))")
+    old.execute("INSERT INTO leads (client, phone, source, created_at) VALUES ('X', '+971500000001', 'WhatsApp', "
+                "'2026-12-20T10:00:00+04:00')")
+    old.commit()
+    old.close()
+    db = Database(path)
+    lead = db.get_lead(1)
+    assert lead["phone"] == "+971500000001"                 # the old lead is still there
+    assert lead["telegram_alert_at"] is None and lead["called_at"] is None and lead["telegram_repeats"] == 0

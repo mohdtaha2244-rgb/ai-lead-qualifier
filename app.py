@@ -5,6 +5,8 @@
 import json
 import os
 import random
+import threading
+import time
 
 import pandas as pd
 import streamlit as st
@@ -12,7 +14,7 @@ import streamlit as st
 from ai import make_ai
 from checks import clean_uae_phone
 from db import Database
-from engine import handle_message, missing_fields, run_follow_ups, start_lead, summary
+from engine import handle_message, mark_called, missing_fields, run_follow_ups, run_telegram_repeats, start_lead, summary
 from followup import slot_text
 from scoring import score_lead
 from seed import load_samples
@@ -36,6 +38,22 @@ def get_db():
 @st.cache_data
 def load_config(path):
     return json.load(open(path, encoding="utf-8"))
+
+
+@st.cache_resource
+def start_repeat_checker(_db, _notify):
+    """Checks once a minute, in the background, for Telegram leads nobody marked as called (Ned's 10-minute rule).
+    It runs while the app is awake; a page visit also runs the same check."""
+    def loop():
+        while True:
+            time.sleep(60)
+            for path in CLIENTS.values():
+                try:
+                    run_telegram_repeats(_db, json.load(open(path, encoding="utf-8")), _db.now(), _notify)
+                except Exception:
+                    pass                    # the next minute tries again; the page check still works
+    threading.Thread(target=loop, daemon=True).start()
+    return True
 
 
 def get_secret(name):
@@ -84,6 +102,9 @@ key = get_secret("GEMINI_API_KEY")
 ai = get_ai(key, get_secret("GEMINI_MODEL")) if key else no_ai
 tg_token, tg_chat = get_secret("TELEGRAM_BOT_TOKEN"), get_secret("TELEGRAM_CHAT_ID")
 notify = make_telegram(tg_token, tg_chat) if tg_token and tg_chat else None    # Telegram alert for the best leads
+run_telegram_repeats(db, config, db.now(), notify)       # not called in 10 minutes? the alert comes again
+if notify:
+    start_repeat_checker(db, notify)
 
 with st.sidebar:
     st.divider()
@@ -93,7 +114,8 @@ with st.sidebar:
     for col, label, hours in zip(cols, ("+1 hour", "+1 day", "+3 days"), (1, 24, 72)):
         if col.button(label, width="stretch"):
             db.skip_time(hours)
-            sent = sum(run_follow_ups(db, load_config(path), db.now()) for path in CLIENTS.values())
+            sent = sum(run_follow_ups(db, load_config(path), db.now()) + run_telegram_repeats(db, load_config(path), db.now(), notify)
+                       for path in CLIENTS.values())
             st.session_state.flash = "Skipped %s. %d automatic follow-ups or reminders were sent." % (label[1:], sent)
             st.rerun()
     st.caption("Skip ahead in time to watch follow-ups and viewing reminders go out by themselves.")
@@ -110,6 +132,7 @@ with st.sidebar:
             "4. **Fixed rules score the lead** (0-100, with reasons) -> HOT / WARM / COLD.\n"
             "5. **HOT** -> right agent by area, WhatsApp alert, 3 viewing times. **WARM** -> agent calls. **COLD** -> follow-ups.\n"
             "   **Score %d+** -> also a Telegram alert with the name, the score and the top reason (%s).\n"
+            "   Not marked as called in 10 minutes? The Telegram alert comes again (up to 2 times).\n"
             "6. **Follow-ups:** 6 over 14 days, then stop. Reminder the day before a viewing.\n"
             "7. **Audit log** of every action. If the AI fails, a person takes over."
             % (config.get("telegram", {}).get("min_score", config["scoring"]["hot"]), "on" if notify else "off in this copy"))
@@ -205,6 +228,16 @@ if view == VIEWS[0]:
             st.write("**Stage:** %s  \n**Agent:** %s  \n**Source:** %s" % (lead["stage"], lead["agent"] or "not yet", lead["source"]))
             if lead["viewing_at"]:
                 st.success("📅 %s booked: %s" % (config["booking_word"].capitalize(), slot_text(lead["viewing_at"])))
+            if lead["called_at"]:
+                st.success("📞 Marked as called: %s" % when(lead["called_at"]))
+            elif lead["telegram_alert_at"]:
+                tg = config.get("telegram", {})
+                st.warning("📲 Telegram alert sent %s. Not called yet: it repeats every %d min (up to %d times) until "
+                           "someone presses the button." % (when(lead["telegram_alert_at"]), tg.get("repeat_after_minutes", 10),
+                                                            tg.get("max_repeats", 2)))
+                if st.button("📞 Mark as called", key="called%d" % choice, width="stretch"):
+                    mark_called(db, choice, db.now())
+                    st.rerun()
             missing = missing_fields(config, lead["fields"])
             rows = [{"Detail": f["label"], "Answer": lead["fields"].get(f["key"], "") or
                      ("⬅ asking next" if missing and f["key"] == missing[0] else "—")} for f in config["fields"]]

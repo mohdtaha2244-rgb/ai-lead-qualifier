@@ -54,7 +54,8 @@
     ]
   },
 
-  "telegram": {"min_score": 80, "why": "Only the best leads go to the agent's phone (HOT starts at 70)"},
+  "telegram": {"min_score": 80, "why": "Only the best leads go to the agent's phone (HOT starts at 70)",
+               "repeat_after_minutes": 10, "max_repeats": 2, "repeat_why": "Not marked as called in 10 minutes? The alert comes again, up to 2 times"},
   "routing": {
     "by_field": "area",
     "vip": {"field": "budget_aed", "min": 10000000, "agent": "Fatima (senior agent)"},

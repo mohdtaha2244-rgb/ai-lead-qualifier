@@ -13,6 +13,7 @@ comes to handle_message(). Cheap and certain checks run first; the AI runs last:
 8. When the tier is decided: HOT = pick the agent, alert them, offer 3 viewing times.
                               WARM = the agent calls within a day.  COLD = nurture with follow-ups.
 9. A HOT lead at or above the client's chosen score also goes to Telegram (after the reply, once).
+   If nobody marks it as called within 10 minutes, the alert is sent again (Ned's next step).
 
 If the AI fails (down, slow, quota), the lead still gets a polite reply and a person takes over:
 the system fails safely, never silently.
@@ -20,6 +21,7 @@ the system fails safely, never silently.
 import json
 import re
 import time
+from datetime import timedelta
 
 from checks import is_opt_out, language_of, slot_choice, wants_human
 from followup import free_slots, next_follow_up, reminder_due, slot_text
@@ -104,8 +106,48 @@ def telegram_alert(db, config, lead, now, agent, details, score, reasons, notify
     try:
         notify(text)
         db.log(lead["id"], now, "telegram_alert", "Sent to Telegram: " + text.replace("\n", " · "))
+        db.update_lead(lead["id"], telegram_alert_at=now)       # starts the 'not called yet' clock
     except Exception as error:
         db.log(lead["id"], now, "telegram_failed", str(error)[:300])
+
+
+def mark_called(db, lead_id, now):
+    """The agent pressed 'Mark as called'. The repeat alerts stop."""
+    lead = db.get_lead(lead_id)
+    if lead["called_at"]:
+        return
+    db.update_lead(lead_id, called_at=now)
+    db.log(lead_id, now, "lead_called", "Agent %s marked the lead as called" % (lead["agent"] or ""))
+
+
+def run_telegram_repeats(db, config, now, notify):
+    """Ned's next step (23 Dec 2026): if nobody marks a Telegram lead as called within N minutes
+    (rules file: telegram.repeat_after_minutes, default 10), the alert is sent again, at most
+    telegram.max_repeats times (default 2). If the check runs late, it sends ONE catch-up alert, never a burst.
+    Returns how many repeat alerts were sent."""
+    rules = config.get("telegram", {})
+    every, most = rules.get("repeat_after_minutes", 10), rules.get("max_repeats", 2)
+    if not notify or not every or not most:
+        return 0
+    sent = 0
+    for lead in db.leads(config["client_name"]):
+        done = lead["telegram_repeats"] or 0
+        if not lead["telegram_alert_at"] or lead["called_at"] or done >= most or lead["stage"] in ("Opted out", "Not a lead"):
+            continue
+        minutes = int((now - lead["telegram_alert_at"]).total_seconds() // 60)
+        due_number = min(most, minutes // every)            # how many repeats should have gone out by now
+        if due_number <= done or not db.claim_repeat(lead["id"], done, due_number):
+            continue
+        score, tier, reasons = score_lead(lead["fields"], config)
+        text = ("⏰ Not called yet (%d min). Please call now.\n" % minutes
+                + alert_text(lead, lead["fields"], lead["score"], reasons, lead["agent"]))
+        try:
+            notify(text)
+            db.log(lead["id"], now, "telegram_repeat", "Repeat %d of %d: %s" % (due_number, most, text.replace("\n", " · ")))
+            sent += 1
+        except Exception as error:                          # written down; not retried in a loop
+            db.log(lead["id"], now, "telegram_failed", "Repeat %d: %s" % (due_number, str(error)[:300]))
+    return sent
 
 
 def hand_over(db, config, lead, now, lang, started, reason, reply=None, first=False):

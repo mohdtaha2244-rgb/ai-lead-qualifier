@@ -9,7 +9,9 @@ import threading
 from datetime import datetime, timedelta, timezone
 
 DUBAI = timezone(timedelta(hours=4))          # Dubai is UTC+4 all year (no summer time)
-TIME_COLUMNS = ("created_at", "last_inbound_at", "viewing_at", "booked_at")
+TIME_COLUMNS = ("created_at", "last_inbound_at", "viewing_at", "booked_at", "telegram_alert_at", "called_at")
+# Added after the first version (23 Dec 2026): an older leads.db gets them on start, nothing is lost.
+NEW_LEAD_COLUMNS = {"telegram_alert_at": "TEXT", "called_at": "TEXT", "telegram_repeats": "INTEGER DEFAULT 0"}
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS leads (
@@ -19,6 +21,7 @@ CREATE TABLE IF NOT EXISTS leads (
     agent TEXT, language TEXT DEFAULT 'en', first_reply_seconds REAL,
     last_inbound_at TEXT, followups_sent INTEGER DEFAULT 0,
     offered_slots TEXT DEFAULT '[]', viewing_at TEXT, booked_at TEXT, reminder_sent INTEGER DEFAULT 0,
+    telegram_alert_at TEXT, called_at TEXT, telegram_repeats INTEGER DEFAULT 0,
     UNIQUE (client, phone)
 );
 CREATE TABLE IF NOT EXISTS messages (
@@ -48,6 +51,11 @@ class Database:
         self.lock = threading.Lock()            # many website visitors can use it at the same time
         with self.lock:
             self.conn.executescript(SCHEMA)
+            have = {row[1] for row in self.conn.execute("PRAGMA table_info(leads)")}
+            for name, kind in NEW_LEAD_COLUMNS.items():
+                if name not in have:
+                    self.conn.execute("ALTER TABLE leads ADD COLUMN %s %s" % (name, kind))
+            self.conn.commit()
 
     def run(self, sql, args=()):
         with self.lock:
@@ -91,6 +99,13 @@ class Database:
         for column in TIME_COLUMNS:
             lead[column] = datetime.fromisoformat(lead[column]) if lead[column] else None
         return lead
+
+    def claim_repeat(self, lead_id, old, new):
+        """Moves the repeat counter from old to new only if no one else did it first and the lead is still
+        not called. True = this caller may send the repeat (stops a double alert from two checks at once)."""
+        cursor = self.run("UPDATE leads SET telegram_repeats = ? WHERE id = ? AND telegram_repeats = ? "
+                          "AND called_at IS NULL", (new, lead_id, old))
+        return cursor.rowcount == 1
 
     def update_lead(self, lead_id, **changes):
         columns = ", ".join("%s = ?" % name for name in changes)
