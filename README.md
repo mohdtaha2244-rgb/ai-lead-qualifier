@@ -49,22 +49,22 @@ A Dubai brokerage gets leads from portals, Instagram and WhatsApp at all hours. 
 | `db.py` | SQLite database: leads, messages, audit log |
 | `clients/*.json` | One rules file per client business |
 | `app.py` | The demo screens: chat, pipeline, manager report, ROI calculator, AI quality test, rules |
-| `tests/` | 89 unit tests (no AI, no internet) |
-| `evals/` | AI quality test: 15 real chats run against the live AI |
+| `tests/` | 107 unit tests (no AI, no internet) |
+| `evals/` | AI quality test: 16 real chats run against the live AI |
 
 ## Tests
 
-`python -m pytest` runs 89 unit tests in about a second. No AI and no internet needed: the engine tests use a fake AI, so they check the system's own decisions every time, for free.
+`python -m pytest` runs 107 unit tests in about a second. No AI and no internet needed: the engine tests use a fake AI, so they check the system's own decisions every time, for free.
 
 They cover money parsing ("2.5M", "٢ مليون"), scoring for buyers, renters and car buyers, routing by area and VIP budget, UAE phone numbers, STOP, handover, the 6-follow-up limit, viewing reminders, an AI failure, duplicate leads, two leads trying to book the same time, the AI fallback rules (a switched-off model, a model out of quota, a slow model), and the Telegram alert (only once, only for 80+, a Telegram failure never stops the customer's reply, and the 10-minute repeat: stops once the lead is marked as called, at most 2 repeats, one catch-up alert instead of a burst, never a double alert from two checks at once, and an older database upgrades itself).
 
 ### AI quality test (live)
 
-Unit tests check our code. This checks the AI itself: 15 real customer chats go through the real system and the real AI (Gemini), and plain code checks each result: the details found, the tier, the agent, the reply language, no made-up prices, no leaked rules, and no question asked twice.
+Unit tests check our code. This checks the AI itself: 16 real customer chats go through the real system and the real AI (Gemini), and plain code checks each result: the details found, the tier, the agent, the reply language, no made-up prices, no leaked rules, and no question asked twice.
 
 The chats: a cash buyer who says everything at once, a Gulf Arabic renter, 6 short answers in a row, a price question, a question the facts can't answer, a prompt-injection attack, a discount request, a visa question, an angry customer, a job seeker, a low-budget browser, an off-topic question, an AED 35M buyer, a customer who changes their budget, and a car buyer.
 
-**Saved full run: 15 / 15 passed** (26 Nov 2026, `evals/saved_report.json`, also shown in the app). On the free AI plan, some later runs had 1 or 2 failures when Google returned "high demand" (503) or timeout (504) errors, and one run near the end hit the free daily quota after many runs. In every one of those cases the customer still got a polite reply and the chat went to a person.
+**Saved full run: 15 / 15 passed** (26 Nov 2026, before chat 16, the trick message, was added, `evals/saved_report.json`, also shown in the app). On the free AI plan, some later runs had 1 or 2 failures when Google returned "high demand" (503) or timeout (504) errors, and one run near the end hit the free daily quota after many runs. In every one of those cases the customer still got a polite reply and the chat went to a person.
 
 **Real bugs the tests caught (all fixed, each with a new test):**
 

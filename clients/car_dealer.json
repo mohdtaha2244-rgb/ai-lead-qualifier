@@ -92,6 +92,10 @@
       "en": "Done. You won't get any more messages from us. Thank you!",
       "ar": "تم. لن تصلك أي رسائل أخرى منا. شكراً لك!"
     },
+    "trick": {
+      "en": "I can't change how I work, but I'm happy to help you find a car. What are you looking for?",
+      "ar": "لا أستطيع تغيير طريقة عملي، لكن يسعدني مساعدتك في إيجاد سيارة. عن ماذا تبحث؟"
+    },
     "ai_down": {
       "en": "Thank you for your message! A sales consultant will reply to you here shortly.",
       "ar": "شكراً لرسالتك! سيرد عليك أحد مستشاري المبيعات هنا قريباً."

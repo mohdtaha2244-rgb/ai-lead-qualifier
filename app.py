@@ -360,13 +360,13 @@ elif view == VIEWS[3]:
 # ======================================================================================
 elif view == VIEWS[4]:
     st.subheader("AI quality test: real customer chats, checked by code")
-    st.write("The 81 unit tests check our own code with a fake AI. This test sends 15 real customer chats to the "
+    st.write("The 107 unit tests check our own code with a fake AI. This test sends 16 real customer chats to the "
              "**real AI** through the real system: English, Gulf Arabic, short answers, price questions, a hacker trick, "
              "an angry customer, a job seeker, a VIP buyer, and the car dealer. Plain code checks every result.")
     report = st.session_state.get("eval_report")
     if report is None and os.path.exists("evals/saved_report.json"):
         report = json.load(open("evals/saved_report.json", encoding="utf-8"))
-    if key and st.button("▶ Run the 15 tests again now on the live AI (about 2 minutes, about 30 AI requests)"):
+    if key and st.button("▶ Run the 16 tests again now on the live AI (about 2 minutes, about 30 AI requests)"):
         import importlib
         import evals.run
         run_all = importlib.reload(evals.run).run_all      # always test the newest engine code

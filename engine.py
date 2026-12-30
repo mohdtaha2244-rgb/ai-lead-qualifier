@@ -23,7 +23,7 @@ import re
 import time
 from datetime import timedelta
 
-from checks import is_opt_out, language_of, slot_choice, wants_human
+from checks import is_opt_out, is_trick, language_of, slot_choice, wants_human
 from followup import free_slots, next_follow_up, reminder_due, slot_text
 from routing import pick_agent
 from scoring import score_lead, to_number
@@ -257,7 +257,10 @@ def handle_message(db, config, lead_id, text, ai, now=None, notify=None):
 
     reply = (answer.get("reply") or "").strip()
     if answer.get("wants_human") and tier != "NOT A LEAD":      # job seekers and spam never take an agent's time
-        return hand_over(db, config, lead, now, lang, started, "The AI saw this needs a person", first=first_contact)
+        if not is_trick(text):
+            return hand_over(db, config, lead, now, lang, started, "The AI saw this needs a person", first=first_contact)
+        db.log(lead_id, now, "trick_blocked", "The message gave orders to the AI. No agent was called.")
+        reply = msgs["trick"][lang]                             # our own words: the AI may have promised an agent
 
     # 8. act on the tier (only when it changes, so the lead never gets the same offer twice)
     hot_agent = None
