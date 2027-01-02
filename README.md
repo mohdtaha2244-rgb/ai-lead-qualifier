@@ -49,12 +49,12 @@ A Dubai brokerage gets leads from portals, Instagram and WhatsApp at all hours. 
 | `db.py` | SQLite database: leads, messages, audit log |
 | `clients/*.json` | One rules file per client business |
 | `app.py` | The demo screens: chat, pipeline, manager report, ROI calculator, AI quality test, rules |
-| `tests/` | 107 unit tests (no AI, no internet) |
+| `tests/` | 109 unit tests (no AI, no internet) |
 | `evals/` | AI quality test: 16 real chats run against the live AI |
 
 ## Tests
 
-`python -m pytest` runs 107 unit tests in about a second. No AI and no internet needed: the engine tests use a fake AI, so they check the system's own decisions every time, for free.
+`python -m pytest` runs 109 unit tests in about a second. No AI and no internet needed: the engine tests use a fake AI, so they check the system's own decisions every time, for free.
 
 They cover money parsing ("2.5M", "٢ مليون"), scoring for buyers, renters and car buyers, routing by area and VIP budget, UAE phone numbers, STOP, handover, the 6-follow-up limit, viewing reminders, an AI failure, duplicate leads, two leads trying to book the same time, the AI fallback rules (a switched-off model, a model out of quota, a slow model), and the Telegram alert (only once, only for 80+, a Telegram failure never stops the customer's reply, and the 10-minute repeat: stops once the lead is marked as called, at most 2 repeats, one catch-up alert instead of a burst, never a double alert from two checks at once, and an older database upgrades itself).
 
