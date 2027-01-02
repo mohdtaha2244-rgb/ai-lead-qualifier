@@ -23,7 +23,7 @@ A Dubai brokerage gets leads from portals, Instagram and WhatsApp at all hours. 
 | 2. Quick checks | `STOP` opts out. "Talk to an agent" hands over. "1", "2" or "3" books a viewing time. | Code (no AI needed) |
 | 3. Reply | AI pulls the details out of the message and writes a short reply in English or Arabic, only from the client's facts and listings. | AI (Gemini) |
 | 4. Score | 0 to 100, with a written reason for every point. HOT, WARM, COLD or NOT A LEAD. | Fixed rules |
-| 5. Act | HOT: agent picked by area (VIP budget goes to the senior agent), WhatsApp alert, 3 free viewing times. Score 80 or more: a Telegram alert on the agent's phone with the name, the score and the top reason; if nobody presses "Mark as called" within 10 minutes, the alert comes again (up to 2 times). WARM: the agent calls within a day. COLD: nurture. | Code |
+| 5. Act | HOT: agent picked by area (VIP budget goes to the senior agent), WhatsApp alert, 3 free viewing times. Score 80 or more: a Telegram alert on the agent's phone with the name, the score and the top reason; if nobody presses "Mark as called" within 10 minutes, the alert comes again (up to 2 times). The lead card shows the minutes from the first alert to the call. WARM: the agent calls within a day. COLD: nurture. | Code |
 | 6. Follow up | 6 messages over 14 days if the lead goes quiet, then stop. Reminder the day before a viewing. | Code |
 | 7. Record | Every action goes in an audit log. Pipeline, alerts and a weekly manager summary. CSV export for HubSpot or Zoho. | Code |
 

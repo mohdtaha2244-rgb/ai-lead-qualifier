@@ -120,6 +120,14 @@ def mark_called(db, lead_id, now):
     db.log(lead_id, now, "lead_called", "Agent %s marked the lead as called" % (lead["agent"] or ""))
 
 
+def minutes_to_call(lead, now):
+    """Ned's idea (2 Jan 2027): whole minutes from the first Telegram alert to 'Mark as called'.
+    Not called yet: the minutes waited until now. None = no alert was sent for this lead."""
+    if not lead["telegram_alert_at"]:
+        return None
+    return max(0, int(((lead["called_at"] or now) - lead["telegram_alert_at"]).total_seconds() // 60))
+
+
 def run_telegram_repeats(db, config, now, notify):
     """Ned's next step (23 Dec 2026): if nobody marks a Telegram lead as called within N minutes
     (rules file: telegram.repeat_after_minutes, default 10), the alert is sent again, at most

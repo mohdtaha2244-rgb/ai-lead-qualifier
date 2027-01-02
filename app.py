@@ -14,7 +14,7 @@ import streamlit as st
 from ai import make_ai
 from checks import clean_uae_phone
 from db import Database
-from engine import handle_message, mark_called, missing_fields, run_follow_ups, run_telegram_repeats, start_lead, summary
+from engine import handle_message, mark_called, minutes_to_call, missing_fields, run_follow_ups, run_telegram_repeats, start_lead, summary
 from followup import slot_text
 from scoring import score_lead
 from seed import load_samples
@@ -228,6 +228,9 @@ if view == VIEWS[0]:
             st.write("**Stage:** %s  \n**Agent:** %s  \n**Source:** %s" % (lead["stage"], lead["agent"] or "not yet", lead["source"]))
             if lead["viewing_at"]:
                 st.success("📅 %s booked: %s" % (config["booking_word"].capitalize(), slot_text(lead["viewing_at"])))
+            waited = minutes_to_call(lead, db.now())
+            if waited is not None:
+                st.metric("First alert to call" if lead["called_at"] else "Waiting for a call", "%d min" % waited)
             if lead["called_at"]:
                 st.success("📞 Marked as called: %s" % when(lead["called_at"]))
             elif lead["telegram_alert_at"]:

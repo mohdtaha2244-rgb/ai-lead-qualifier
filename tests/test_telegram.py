@@ -9,7 +9,7 @@ import pytest
 
 import telegram_alert
 from db import Database
-from engine import handle_message, mark_called, run_telegram_repeats, start_lead
+from engine import handle_message, mark_called, minutes_to_call, run_telegram_repeats, start_lead
 from telegram_alert import alert_text, make_telegram, top_reason
 from test_engine import CONFIG, FakeAI, events
 
@@ -237,3 +237,18 @@ def test_an_old_database_gets_the_new_columns(tmp_path):
     lead = db.get_lead(1)
     assert lead["phone"] == "+971500000001"                 # the old lead is still there
     assert lead["telegram_alert_at"] is None and lead["called_at"] is None and lead["telegram_repeats"] == 0
+
+
+# ---------- Ned's idea (2 Jan 2027): minutes from the first alert to the call ----------
+def test_minutes_to_call_stop_when_the_agent_calls(db):
+    telegram = FakeTelegram()
+    lead_id, _ = hot_lead(db, telegram)
+    start = sent_at(db, lead_id)
+    assert minutes_to_call(db.get_lead(lead_id), start + timedelta(minutes=3)) == 3
+    run_telegram_repeats(db, CONFIG, start + timedelta(minutes=10), telegram)      # a repeat must not restart the clock
+    mark_called(db, lead_id, start + timedelta(minutes=12, seconds=40))
+    assert minutes_to_call(db.get_lead(lead_id), start + timedelta(hours=5)) == 12
+
+
+def test_minutes_to_call_is_none_without_an_alert():
+    assert minutes_to_call({"telegram_alert_at": None, "called_at": None}, None) is None
